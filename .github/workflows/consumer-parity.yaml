@@ -18,7 +18,7 @@ concurrency:
     cancel-in-progress: false
 
 env:
-    AUDIT_REPOSITORY: runedeck/deck
+    AUDIT_REPOSITORY: modrail/deck
     AUDIT_REPOSITORY_NAME: deck
     AUDIT_ISSUE_TITLE: "Weekly ceremony audit"
 

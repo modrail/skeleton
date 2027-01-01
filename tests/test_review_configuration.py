@@ -122,7 +122,7 @@ class OptionalReviewConfigurationTests(unittest.TestCase):
                 job = workflow["jobs"]["summon"]
                 self.assertEqual(
                     job["uses"],
-                    "runedeck/seer/.github/workflows/review-cursor.yaml@main",
+                    "modrail/seer/.github/workflows/review-cursor.yaml@main",
                 )
                 self.assertIn("review:cursor", job["if"])
                 self.assertIn("skip:cursor", job["if"])
