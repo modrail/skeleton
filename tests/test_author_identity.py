@@ -431,16 +431,102 @@ class IdentityTests(unittest.TestCase):
             self.assertEqual(invoke("check-policy")[0], 2)
 
 
+MACHINE = "12345+fixture-bot@users.noreply.github.com"
+ANY_MODEL = f"Any Model (*) <{MACHINE}>"
+
+
+class MachineAccountTests(unittest.TestCase):
+    def setUp(self):
+        self.policy = identity.parse_policy(
+            POLICY.replace(f"    - {OWNER}", f"    - {OWNER}\n    - {ANY_MODEL}")
+        )
+
+    def test_any_named_model_can_author_and_contribute(self):
+        for author in (
+            f"Claude Opus 5.6 (claude-opus-5-6) <{MACHINE}>",
+            f"Codex Future 2040 (future-2040.1) <{MACHINE}>",
+        ):
+            with self.subTest(author=author):
+                identity.validate_identity(self.policy, author)
+                identity.validate_identity(self.policy, author, trailer=True)
+
+    def test_account_without_a_model_or_with_another_address_fails(self):
+        for author in (
+            ANY_MODEL,
+            f"Fixture Bot <{MACHINE}>",
+            f"Claude Opus (Claude_Opus) <{MACHINE}>",
+            f"Claude Opus 5.6 (claude-opus-5-6) <9{MACHINE}>",
+            "Claude Opus 5.6 (claude-opus-5-6) <N4M3Z@users.noreply.github.com>",
+        ):
+            with self.subTest(author=author), self.assertRaises(identity.IdentityError):
+                identity.validate_identity(self.policy, author)
+
+    def test_key_ignores_the_display_name_and_keeps_models_apart(self):
+        key = identity.identity_key(self.policy, f"GPT 6.3 (gpt-6.3-astra) <{MACHINE}>")
+        self.assertEqual(
+            key,
+            identity.identity_key(self.policy, f"Codex (gpt-6.3-astra) <{MACHINE}>"),
+        )
+        self.assertNotEqual(
+            key, identity.identity_key(self.policy, f"Opus (claude-opus-5-6) <{MACHINE}>")
+        )
+
+    def test_resolve_writes_the_machine_address(self):
+        for model, harness, name in (
+            ("claude-opus-5-6[1m]", "claude", "Claude Opus 5.6 (claude-opus-5-6)"),
+            ("claude-fable-5", "claude", "Claude Fable 5 (claude-fable-5)"),
+            ("gpt-6.3-astra", "codex", "Codex GPT 6.3 Astra (gpt-6.3-astra)"),
+        ):
+            with self.subTest(model=model):
+                author = identity.resolve_identity(self.policy, model, harness)
+                self.assertEqual(author, f"{name} <{MACHINE}>")
+                identity.validate_identity(self.policy, author)
+        for harness in ("", "unknown"):
+            with self.subTest(harness=harness), self.assertRaises(identity.IdentityError):
+                identity.resolve_identity(self.policy, "claude-opus-5-6", harness)
+
+    def test_resolve_finds_the_harness_of_a_listed_model(self):
+        self.assertEqual(
+            identity.resolve_identity(self.policy, "claude-fable-5"),
+            f"Claude Fable 5 (claude-fable-5) <{MACHINE}>",
+        )
+
+    def test_rule_needs_a_numbered_github_address_under_authors(self):
+        for entry in (
+            "Any Model (*) <owner@example.com>",
+            "Any Model (*) <N4M3Z@users.noreply.github.com>",
+            "Any Model (*) <*@claude.noreply.nexus.local>",
+        ):
+            with self.subTest(entry=entry), self.assertRaises(identity.PolicyError):
+                identity.parse_policy(POLICY.replace(OWNER, entry))
+        with self.assertRaises(identity.PolicyError):
+            identity.parse_policy(POLICY.replace(ALIAS, ANY_MODEL))
+
+    def test_merged_policies_accept_what_either_accepts(self):
+        local = identity.parse_policy(
+            "authors:\n    - Local Person <person@example.com>\n"
+            f"trailers:\n    - {OWNER}\n"
+        )
+        merged = identity.merge_policies([local, self.policy])
+        for author in (
+            "Local Person <person@example.com>",
+            OWNER,
+            f"Opus (claude-opus-5-6) <{MACHINE}>",
+            model_identity(),
+        ):
+            with self.subTest(author=author):
+                identity.validate_identity(merged, author)
+        with self.assertRaises(identity.IdentityError):
+            identity.validate_identity(merged, "Other Person <other@example.com>")
+
+
 class RepositoryPolicyTests(unittest.TestCase):
     def setUp(self):
         self.policy = identity.load_policy(SCRIPT.parents[1] / "authors.yaml")
+        (self.machine,) = self.policy.machine_addresses
 
     def test_cursor_resolves_confirmed_fable_model(self):
-        expected = model_identity(
-            "claude-fable-5-1",
-            domain="cursor.noreply.nexus.local",
-            name="Cursor Claude Fable 5.1",
-        )
+        expected = f"Cursor Claude Fable 5.1 (claude-fable-5-1) <{self.machine}>"
         self.assertEqual(
             identity.resolve_identity(self.policy, "claude-fable-5-1", "cursor"),
             expected,
@@ -454,12 +540,7 @@ class RepositoryPolicyTests(unittest.TestCase):
         ):
             with self.subTest(model=model):
                 author = identity.resolve_identity(self.policy, model, "cursor")
-                self.assertEqual(
-                    author,
-                    model_identity(
-                        model, domain="cursor.noreply.nexus.local", name=name
-                    ),
-                )
+                self.assertEqual(author, f"{name} ({model}) <{self.machine}>")
                 identity.validate_identity(self.policy, author)
 
     def test_cursor_rejects_model_address_mismatch(self):
