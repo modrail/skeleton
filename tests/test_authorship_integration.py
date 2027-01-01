@@ -57,6 +57,20 @@ class AuthorshipIntegrationTests(unittest.TestCase):
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_ALLOW_PROTOCOL": "file",
         }
+        # The shared list comes from a stub, so no test reaches the network.
+        # https://github.com/modrail/seer/blob/main/authors.yaml
+        self.shared_policy = self.directory / "shared-authors.yaml"
+        stubs = self.directory / "stubs"
+        stubs.mkdir()
+        curl = stubs / "curl"
+        curl.write_text(
+            "#!/bin/sh\n"
+            'while [ "$1" != "-o" ]; do shift; done\n'
+            f'exec cp "{self.shared_policy}" "$2"\n',
+            encoding="utf-8",
+        )
+        curl.chmod(0o755)
+        self.environment["PATH"] = str(stubs) + os.pathsep + self.environment["PATH"]
         self.git("init", "--quiet", "--initial-branch=fixture")
         self.base = self.commit(OWNER, "Fixture base", policy=POLICY)
         self.git("update-ref", "refs/remotes/origin/main", self.base)
@@ -205,6 +219,34 @@ class AuthorshipIntegrationTests(unittest.TestCase):
         )
         self.assert_checks(head, passes=False)
         self.assert_checks(head, passes=True, policy_file=trusted_policy)
+
+    def test_shared_list_adds_to_the_list_of_the_repository(self):
+        machine = "12345+fixture-bot@users.noreply.github.com"
+        shared = self.new_head(f"Claude Opus 5.6 (claude-opus-5-6) <{machine}>")
+        local = self.new_head(model_identity())
+        unknown = self.new_head("Other Person <other@example.invalid>")
+        self.assert_checks(shared, passes=False, contains="using origin/main:authors.yaml alone")
+        self.shared_policy.write_text(
+            f"authors:\n    - Any Model (*) <{machine}>\n", encoding="utf-8"
+        )
+        self.assert_checks(shared, passes=True, contains="modrail/seer")
+        self.assert_checks(local, passes=True)
+        self.assert_checks(unknown, passes=False, contains=unknown)
+
+    def test_unreadable_shared_list_leaves_the_list_of_the_repository(self):
+        self.shared_policy.write_text(POLICY + "future_key:\n", encoding="utf-8")
+        head = self.new_head(model_identity())
+        self.assert_checks(head, passes=True, contains="using origin/main:authors.yaml alone")
+        unknown = self.new_head("Other Person <other@example.invalid>")
+        self.assert_checks(unknown, passes=False, contains=unknown)
+
+    def test_shared_list_alone_judges_a_repository_without_a_list(self):
+        bare_base = self.commit(OWNER, "No list", policy=None)
+        self.git("update-ref", "refs/remotes/origin/main", bare_base)
+        head = self.new_head(model_identity(), parents=(bare_base,), policy=None)
+        self.assert_checks(head, passes=False, base=bare_base, contains="no authors.yaml here")
+        self.shared_policy.write_text(POLICY, encoding="utf-8")
+        self.assert_checks(head, passes=True, base=bare_base)
 
     def test_head_policy_removal_does_not_replace_trusted_policy(self):
         head = self.new_head(model_identity(), policy=None)
