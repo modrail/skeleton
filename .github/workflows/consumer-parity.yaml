@@ -91,7 +91,7 @@ jobs:
                   printf '%s\n' "$TEMPLATE_CONSUMERS" | tr ',' '\n' | while IFS= read -r repository; do
                       repository=$(printf '%s' "$repository" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
                       [ -n "$repository" ] || continue
-                      printf '%s' "$repository" | grep -Eq '^[A-Za-z0-9_.-]+$' \
+                      grep -Eq '^[A-Za-z0-9_.-]+$' <<< "$repository" \
                           || { echo "invalid consumer repository name: $repository"; exit 1; }
                       if git clone --quiet --depth 1 \
                           "https://github.com/$OWNER/$repository.git" "consumers/$repository" 2> "clone-$repository.err"; then
@@ -100,7 +100,7 @@ jobs:
                           # must not turn file drift invisible.
                           if [ -f "consumers/$repository/answers.yaml" ]; then
                               printf -- '--consumer=%s=consumers/%s\n' "$repository" "$repository" >> audit-args
-                          elif ! printf '%s\n' "$LABELS_ONLY_CONSUMERS" | tr ',' '\n' | tr -d '[:space:]' | grep -Fqx "$repository"; then
+                          elif ! grep -Fqx "$repository" <<< "$(tr -d '[:space:]' <<< "$LABELS_ONLY_CONSUMERS" | tr ',' '\n')"; then
                               printf -- '--error=%s=answers.yaml missing; add the name to LABELS_ONLY_CONSUMERS if it never adopted the template\n' \
                                   "$repository" >> audit-args
                           fi
