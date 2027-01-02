@@ -23,6 +23,11 @@ Both paths MUST use the same parser and identity validator.
 - **WHEN** the base `authors.yaml` lists a person whom the shared list does not name
 - **THEN** commits by that person pass in that repository only
 
+#### Scenario: Lists disagree about an author
+
+- **WHEN** one list accepts an author and the other names that identity only under `trailers:`
+- **THEN** commits by that author pass
+
 ## ADDED Requirements
 
 ### Requirement: Local Attribution Lists

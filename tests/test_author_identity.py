@@ -519,6 +519,25 @@ class MachineAccountTests(unittest.TestCase):
         with self.assertRaises(identity.IdentityError):
             identity.validate_identity(merged, "Other Person <other@example.com>")
 
+    def test_trailer_entry_does_not_restrict_an_author_of_another_policy(self):
+        machine = f"Opus (claude-opus-5-6) <{MACHINE}>"
+        vendor = "Vendor Model <vendor@example.com>"
+        local = identity.parse_policy(
+            "authors:\n    - Local Person <person@example.com>\n"
+            f"trailers:\n    - {model_identity()}\n    - {machine}\n    - {vendor}\n"
+        )
+        for policies in ([local, self.policy], [self.policy, local]):
+            merged = identity.merge_policies(policies)
+            for author in (model_identity(), machine):
+                with self.subTest(author=author):
+                    with self.assertRaises(identity.IdentityError):
+                        identity.validate_identity(local, author)
+                    identity.validate_identity(merged, author)
+                    identity.validate_identity(merged, author, trailer=True)
+            identity.validate_identity(merged, vendor, trailer=True)
+            with self.assertRaises(identity.IdentityError):
+                identity.validate_identity(merged, vendor)
+
 
 class RepositoryPolicyTests(unittest.TestCase):
     def setUp(self):
